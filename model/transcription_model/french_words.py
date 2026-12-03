@@ -1,0 +1,26 @@
+DEFAULT_FRENCH_PHONETIC_MAP: dict[str, list[str]] = {
+    "verre": ["vert", "vers", "vair"],
+    "vert": ["verre", "vers"],
+    "vers": ["verre", "vert"],
+    "saint": ["sein", "sang", "cinq"],
+    "sein": ["saint", "sang"],
+    "sang": ["saint", "sein", "cent"],
+    "ou": ["où"],
+    "où": ["ou"],
+    "a": ["à"],
+    "à": ["a"],
+    "son": ["sont"],
+    "sont": ["son"],
+    "et": ["est", "ai"],
+    "est": ["et", "ai"],
+    "ai": ["est", "et"],
+    "mais": ["mes", "met", "mets"],
+    "mes": ["mais", "met"],
+    "tout": ["tous"],
+    "tous": ["tout"],
+    "peu": ["peux", "peut"],
+    "peux": ["peu", "peut"],
+    "peut": ["peu", "peux"],
+}
+
+FRENCH_FILLERS: list[str] = ["euh", "ben", "quoi", "hein", "bon"]
