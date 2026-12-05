@@ -5,7 +5,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv()
-PRAAT_BIN = str(os.getenv("PRAAT_BIN"))
+PRAAT_BIN = os.getenv("PRAAT_BIN") or "praat"
 
 
 def run_speech_detector_cli(
@@ -48,24 +48,21 @@ def run_praat_script(
 
 
 if __name__ == "__main__":
+    output_dir = Path("/scratch/alpine/lude4390/audio/output/")
+    output_dir.mkdir(parents=True, exist_ok=True)
+
     run_speech_detector_cli(
         script_path=Path("lecture_extract.praat"),
-        input_dir=Path("/Volumes/PHONLAB_2/lecture"),
+        input_dir=Path("/scratch/alpine/lude4390/lecture"),
         file_type_index=1,
         silence_label="SIL",
     )
-    for element in ["tache", "lecture"]:
-        audio_dir = Path(f"/Volumes/PHONLAB_2/{element}")
-        output_dir = Path("/Volumes/PHONLAB_2/output/")
 
-        if element == "tache":
-            result = run_praat_script(
-                script_path=Path("extract_audio.praat"),
-                args=[2, 1, str(output_dir), str(audio_dir)],
-            )
-        else:
-            result = run_praat_script(
-                script_path=Path("extract_audio.praat"),
-                args=[1, 1, str(output_dir), str(audio_dir)],
-            )
+    for element in ["tache", "lecture"]:
+        audio_dir = Path(f"/scratch/alpine/lude4390/{element}")
+        silence_tier = 2 if element == "tache" else 1
+        result = run_praat_script(
+            script_path=Path("extract_audio.praat"),
+            args=[silence_tier, 1, str(output_dir), str(audio_dir)],
+        )
         print(result.stdout)

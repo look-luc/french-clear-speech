@@ -7,6 +7,7 @@ form Extracting individual utterance
 		option .mp3
 		option .aiff
 	sentence Output_directory ./output/
+	sentence Input_directory ./audio/
 endform
 
 output_dir$ = output_directory$
@@ -15,8 +16,10 @@ if right$ (output_dir$, 1) <> "/"
 endif
 createDirectory: output_dir$
 
-directory$ = chooseDirectory$ ("Choose the directory containing sound files and textgrids")
-directory$ = directory$ + "/"
+directory$ = input_directory$
+if right$ (directory$, 1) <> "/"
+    directory$ = directory$ + "/"
+endif
 
 fileListObj = Create Strings as file list: "list", directory$ + "*" + file_type$
 number_files = Get number of strings
