@@ -46,7 +46,7 @@ for i from 1 to number_files
             selectObject: "TextGrid " + soundname$
             label$ = Get label of interval: silence_tier, k
 
-            if label$ == "SIL" or label$ == "{sl}"
+            if label$ == "SIL" or label$ == "{sl}" or label$ == "{SIL}"
                 sil_start = Get start time of interval: silence_tier, k
 
                 if has_seen_first_sil and sil_start > prev_sil_end
