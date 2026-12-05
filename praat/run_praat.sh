@@ -1,14 +1,14 @@
 #!/bin/bash
-#SBATCH --partition=amilan
-#SBATCH --qos=normal
-#SBATCH --nodes=1
+#SBATCH --gres=gpu:1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=4
-#SBATCH --mem=16G
-#SBATCH --time=04:00:00
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=64G
+#SBATCH --time=4:00:00
 #SBATCH --output=/projects/%u/french-clear-speech/logs/%j.log
 #SBATCH --job-name=french_clear_speech
-#SBATCH --account=ucb-general
+#SBATCH --partition=blanca-clearlab2
+#SBATCH --account=blanca-clearlab2
+#SBATCH --qos=blanca-clearlab2
 #SBATCH --mail-type=END,FAIL
 
 mkdir -p /scratch/alpine/$USER/audio/output
@@ -22,8 +22,6 @@ export SCRATCH="${SCRATCH:-/scratch/alpine/$USER}"
 export TMPDIR="${TMPDIR:-$SCRATCH/tmp}"
 mkdir -p "$TMPDIR"
 
-cd /projects/$USER/french-clear-speech
-
 if [ -f .env ]; then
     set -a
     source .env
@@ -34,4 +32,4 @@ module purge
 module load uv
 uv sync
 
-uv run python run_praat_dataset.py
+uv run run_praat_dataset.py

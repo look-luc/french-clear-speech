@@ -48,18 +48,18 @@ def run_praat_script(
 
 
 if __name__ == "__main__":
-    output_dir = Path("/scratch/alpine/lude4390/audio/output/")
+    output_dir = Path("/Volumes/PHONLAB_2/audio/output/")
     output_dir.mkdir(parents=True, exist_ok=True)
 
     run_speech_detector_cli(
         script_path=Path("lecture_extract.praat"),
-        input_dir=Path("/scratch/alpine/lude4390/lecture"),
+        input_dir=Path("/Volumes/PHONLAB_2/lecture"),
         file_type_index=1,
         silence_label="SIL",
     )
 
     for element in ["tache", "lecture"]:
-        audio_dir = Path(f"/scratch/alpine/lude4390/{element}")
+        audio_dir = Path(f"/Volumes/PHONLAB_2/{element}")
         silence_tier = 2 if element == "tache" else 1
         result = run_praat_script(
             script_path=Path("extract_audio.praat"),
