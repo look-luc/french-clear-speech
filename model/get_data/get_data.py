@@ -24,7 +24,6 @@ def resolve_repo_dir(repo_id: str = "lookitsluc1/french_cleer_speech") -> Path:
         )
     )
 
-
 def get_audio_files(
     repo_id: str = "lookitsluc1/french_cleer_speech",
     split: str = "train",
@@ -50,7 +49,6 @@ def get_audio_files(
         )
 
     return audio_files
-
 
 def get_data(
     processor,

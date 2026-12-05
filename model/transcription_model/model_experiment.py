@@ -7,6 +7,7 @@ import numpy as np
 import torch
 from dotenv import load_dotenv
 from peft import PeftModel
+from snr_calculation import apply_snr_noise_waveform
 from transformers import (
     AutoFeatureExtractor,
     AutoModelForMultimodalLM,
@@ -22,9 +23,68 @@ script_path = Path(__file__).resolve().parent
 cer_metric = evaluate.load("cer")
 wer_metric = evaluate.load("wer")
 
+NOISE_SNR_MAP: dict[str, int | None] = {
+    "base": None,
+    "crystal_void": 50,
+    "absolute_acoustic": 45,
+    "studio_silence": 40,
+    "silver_spectrum": 35,
+    "broadcast_beam": 30,
+    "clear_horizon": 25,
+    "vintage_magnetic": 20,
+    "magnetic": 15,
+    "fog_on_the_wire": 10,
+    "relay": 5,
+    "shortwave_relay": 0,
+    "whisper_in_the_rain": -5,
+    "broadcast": -10,
+    "high_end_studio": -15,
+    "studio": -20,
+    "quiet_home": -25,
+    "library": -30,
+    "mild_office": -35,
+    "moderate_cafe": -40,
+    "severe_street": -45,
+    "extreme_cocktail": -50,
+}
+
+
+def _to_1d_float32_waveform(arr: torch.Tensor | np.ndarray) -> np.ndarray:
+    wf = arr.detach().cpu().numpy() if isinstance(arr, torch.Tensor) else np.asarray(arr)
+    if wf.ndim > 1:
+        wf = np.mean(wf, axis=0 if wf.shape[0] < wf.shape[1] else 1)
+    return np.asarray(wf, dtype=np.float32)
+
+
+def _degrade_waveforms_with_snr(
+    audio_array: torch.Tensor | np.ndarray | list[np.ndarray],
+    noise_type: str | None = None,
+    snr_db: int | float | None = None,
+    seed: int | None = 42,
+):
+    target_snr = snr_db
+    if target_snr is None and noise_type is not None:
+        target_snr = NOISE_SNR_MAP.get(noise_type.lower())
+    if target_snr is None:
+        return audio_array
+
+    rng = np.random.default_rng(seed)
+    if isinstance(audio_array, list):
+        return [
+            apply_snr_noise_waveform(
+                _to_1d_float32_waveform(item), target_snr, rng=rng
+            )[0]
+            for item in audio_array
+        ]
+
+    noisy_wf, _ = apply_snr_noise_waveform(
+        _to_1d_float32_waveform(audio_array), target_snr, rng=rng
+    )
+    return noisy_wf
+
 
 class Qwen_clear_speech_model:
-    def __init__(self) -> None:
+    def __init__(self, use_compile: bool = False,) -> None:
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         if self.device == "cuda" and torch.cuda.is_bf16_supported():
             self.dtype = torch.bfloat16
@@ -42,57 +102,13 @@ class Qwen_clear_speech_model:
         if self.device == "cuda":
             torch.set_float32_matmul_precision("high")
 
+        if use_compile and self.device == "cuda":
+            self.model.forward = torch.compile(self.model.forward, mode="reduce-overhead")
+
     def _get_noise_params(self, noise_type: str | None) -> float | int | None:
         if noise_type is None:
             return None
-
-        match noise_type.lower():
-            case "base":
-                return None
-            case "crystal_void":
-                return 50
-            case "absolute_acoustic":
-                return 45
-            case "studio_silence":
-                return 40
-            case "silver_spectrum":
-                return 35
-            case "broadcast_beam":
-                return 30
-            case "clear_horizon":
-                return 25
-            case "vintage_magnetic":
-                return 20
-            case "magnetic":
-                return 15
-            case "fog_on_the_wire":
-                return 10
-            case "relay":
-                return 5
-            case "shortwave_relay":
-                return 0
-            case "whisper_in_the_rain":
-                return -5
-            case "broadcast":
-                return -10
-            case "high_end_studio":
-                return -15
-            case "studio":
-                return -20
-            case "quiet_home":
-                return -25
-            case "library":
-                return -30
-            case "mild_office":
-                return -35
-            case "moderate_cafe":
-                return -40
-            case "severe_street":
-                return -45
-            case "extreme_cocktail":
-                return -50
-            case _:
-                return None
+        return NOISE_SNR_MAP.get(noise_type.lower())
 
     def _apply_acoustic_degradation(
         self,
@@ -101,24 +117,13 @@ class Qwen_clear_speech_model:
         snr_db: float | None = None,
         sampling_rate: int = 16000,
     ) -> torch.Tensor:
-        """Calculates and applies lowpass frequency masking and noise injection on log-mel tensors."""
-        if noise_type is not None:
-            env_snr = self._get_noise_params(noise_type)
-            snr_db = snr_db if snr_db is not None else env_snr
-
-        degraded = input_features.clone()
-
-        if snr_db is not None:
-            noise_std = 10.0 ** (-snr_db / 20.0)
-            noise = torch.randn_like(degraded) * noise_std
-            degraded = degraded + noise
-
-        return degraded
+        """SNR noise is applied directly to the waveform prior to feature extraction."""
+        return input_features.clone()
 
     @torch.inference_mode()
     def transcribe(
         self,
-        audio_array: torch.Tensor | np.ndarray,
+        audio_array: torch.Tensor | np.ndarray | list[np.ndarray],
         noise_type: str | None = "studio",
         snr_db: int | float | None = None,
         sampling_rate: int = 16000,
@@ -126,17 +131,20 @@ class Qwen_clear_speech_model:
         max_new_tokens: int = 128,
         return_transcriptions: bool = True,
     ):
-        if isinstance(audio_array, torch.Tensor):
-            audio_array = audio_array.detach().cpu().numpy()
+        prepared_audio = _degrade_waveforms_with_snr(
+            audio_array=audio_array,
+            noise_type=noise_type,
+            snr_db=snr_db,
+            seed=42,
+        )
 
-        if isinstance(audio_array, np.ndarray) and audio_array.ndim > 1:
-            if audio_array.shape[0] < audio_array.shape[1]:
-                audio_array = np.mean(audio_array, axis=0)
-            else:
-                audio_array = np.mean(audio_array, axis=1)
+        if isinstance(prepared_audio, list):
+            processed_audio = [_to_1d_float32_waveform(arr) for arr in prepared_audio]
+        else:
+            processed_audio = _to_1d_float32_waveform(prepared_audio)
 
         inputs = self.processor.apply_transcription_request(
-            audio_array,
+            processed_audio,
             sampling_rate=sampling_rate,
             return_tensors="pt",
             return_attention_mask=True,
@@ -151,7 +159,7 @@ class Qwen_clear_speech_model:
         )
 
         inputs = inputs.to(self.device)
-        inputs["input_features"] = degraded_features
+        inputs["input_features"] = degraded_features.to(device=self.device, dtype=self.dtype)
 
         use_beam_search = temp == 0.0
 
@@ -241,54 +249,7 @@ class French_Clear_Speech_Model:
     def _get_noise_params(self, noise_type: str | None) -> float | int | None:
         if noise_type is None:
             return None
-
-        match noise_type.lower():
-            case "base":
-                return None
-            case "crystal_void":
-                return 50
-            case "absolute_acoustic":
-                return 45
-            case "studio_silence":
-                return 40
-            case "silver_spectrum":
-                return 35
-            case "broadcast_beam":
-                return 30
-            case "clear_horizon":
-                return 25
-            case "vintage_magnetic":
-                return 20
-            case "magnetic":
-                return 15
-            case "fog_on_the_wire":
-                return 10
-            case "relay":
-                return 5
-            case "shortwave_relay":
-                return 0
-            case "whisper_in_the_rain":
-                return -5
-            case "broadcast":
-                return -10
-            case "high_end_studio":
-                return -15
-            case "studio":
-                return -20
-            case "quiet_home":
-                return -25
-            case "library":
-                return -30
-            case "mild_office":
-                return -35
-            case "moderate_cafe":
-                return -40
-            case "severe_street":
-                return -45
-            case "extreme_cocktail":
-                return -50
-            case _:
-                return None
+        return NOISE_SNR_MAP.get(noise_type.lower())
 
     def _apply_acoustic_degradation(
         self,
@@ -297,19 +258,8 @@ class French_Clear_Speech_Model:
         snr_db: float | None = None,
         sampling_rate: int = 16000,
     ) -> torch.Tensor:
-        """Calculates and applies lowpass frequency masking and noise injection on log-mel tensors."""
-        if noise_type is not None:
-            env_snr = self._get_noise_params(noise_type)
-            snr_db = snr_db if snr_db is not None else env_snr
-
-        degraded = input_features.clone()
-
-        if snr_db is not None:
-            noise_std = 10.0 ** (-snr_db / 20.0)
-            noise = torch.randn_like(degraded) * noise_std
-            degraded = degraded + noise
-
-        return degraded
+        """SNR noise is applied directly to the waveform prior to feature extraction."""
+        return input_features.clone()
 
     def _compute_batch_confidence(
         self, output_ids, batch_size: int, num_beams: int
@@ -329,7 +279,6 @@ class French_Clear_Speech_Model:
             conf_scores: list[float] = []
             for row_idx in range(transition_scores.shape[0]):
                 row_scores = transition_scores[row_idx]
-                # Exclude padded or infinite positions
                 valid_mask = torch.isfinite(row_scores)
                 if pad_id is not None and output_ids.sequences.shape[1] > 1:
                     gen_tokens = output_ids.sequences[row_idx, 1:]
@@ -359,25 +308,19 @@ class French_Clear_Speech_Model:
         return_transcriptions: bool = True,
         num_beams: int = 1,
     ):
-        is_batched_list = isinstance(audio_array, list)
+        prepared_audio = _degrade_waveforms_with_snr(
+            audio_array=audio_array,
+            noise_type=noise_type,
+            snr_db=snr_db,
+            seed=42,
+        )
+
+        is_batched_list = isinstance(prepared_audio, list)
         if is_batched_list:
-            audio_inputs = []
-            for arr in audio_array:
-                if isinstance(arr, torch.Tensor):
-                    arr = arr.detach().cpu().numpy()
-                if isinstance(arr, np.ndarray) and arr.ndim > 1:
-                    arr = np.mean(arr, axis=0 if arr.shape[0] < arr.shape[1] else 1)
-                audio_inputs.append(np.asarray(arr, dtype=np.float32))
+            audio_inputs = [_to_1d_float32_waveform(arr) for arr in prepared_audio]
             batch_size = len(audio_inputs)
         else:
-            if isinstance(audio_array, torch.Tensor):
-                audio_array = audio_array.detach().cpu().numpy()
-            if isinstance(audio_array, np.ndarray) and audio_array.ndim > 1:
-                audio_array = np.mean(
-                    audio_array,
-                    axis=0 if audio_array.shape[0] < audio_array.shape[1] else 1,
-                )
-            audio_inputs = np.asarray(audio_array, dtype=np.float32)
+            audio_inputs = _to_1d_float32_waveform(prepared_audio)
             batch_size = 1
 
         inputs = self.processor(
