@@ -126,6 +126,7 @@ def _plot_scatter_chart(
     noise_names: list[str],
     outputs: dict,
     preloaded_audio: dict[str, np.ndarray],
+    avg_confidences: list[float],
     output_path: Path,
 ) -> None:
   rng = np.random.default_rng(42)
@@ -173,8 +174,21 @@ def _plot_scatter_chart(
           linewidths=1,
           marker=marker,
           label=audio_name if i == 0 else "",
+          zorder=3,
       )
       plotted_points += num_samples
+
+  ax.scatter(
+      x_positions,
+      avg_confidences,
+      color="gold",
+      edgecolors="black",
+      linewidths=1.5,
+      s=140,
+      marker="D",
+      label="Average Confidence",
+      zorder=5,
+  )
 
   print(f"[Plot Info] Scatter plotted {plotted_points} points across {len(condition_keys)} conditions.")
 
@@ -213,7 +227,7 @@ def run_model(what_model: str, noise_type, snr_db, batch_size: int = 64):
     for model_type in [experiment_model, qwen]:
         outputs = {}
         model = model_type(use_compile=False)
-        audio_files = get_audio_files()
+        audio_files = get_audio_files(repo_id="lookitsluc1/full-french-clear-speech")
         preloaded_audio = _preload_audio_16k(audio_files, max_workers=8)
         audio_items = list(preloaded_audio.items())
 
@@ -312,6 +326,7 @@ def run_model(what_model: str, noise_type, snr_db, batch_size: int = 64):
             noise_names=noise_names,
             outputs=outputs,
             preloaded_audio=preloaded_audio,
+            avg_confidences=avg_confidences,
             output_path=script_dir / "individual_conf_scatter_snr.png",
         )
 
