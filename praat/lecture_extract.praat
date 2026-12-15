@@ -4,9 +4,9 @@ form Detect speech-only intervals
         option .wav
         option .mp3
         option .aiff
-    real minimum_pitch 50
+    real minimum_pitch 100
     real time_step 0
-    real silence_threshold -45
+    real silence_threshold -25
     real min_silent_duration 0.25
     real min_sounding_duration 0.75
     real pad_seconds 0.05
@@ -26,73 +26,91 @@ number_files = Get number of strings
 for i from 1 to number_files
     selectObject: fileListObj
     filename$ = Get string: i
-    Read from file: directory$ + filename$
+    orig_sound = Read from file: directory$ + filename$
     soundname$ = selected$ ("Sound")
 
-    selectObject: "Sound " + soundname$
+    selectObject: orig_sound
     sound_start = Get start time
     sound_end = Get end time
 
-    selectObject: "Sound " + soundname$
-    tg = To TextGrid (silences): minimum_pitch, time_step, silence_threshold, min_silent_duration, min_sounding_duration, "silent", "sounding"
+    # 1. Filter out low-frequency rumble (< 80 Hz) and normalize intensity to 70 dB
+    selectObject: orig_sound
+    filtered_sound = Filter (pass Hann band): 80, 10000, 100
+    Scale intensity: 70
 
-    # Collect padded boundaries around every "sounding" interval before mutating tier 1
-    selectObject: tg
+    # 2. Detect silences on the normalized, filtered audio
+    selectObject: filtered_sound
+    raw_tg = To TextGrid (silences): minimum_pitch, time_step, silence_threshold, min_silent_duration, min_sounding_duration, "silent", "sounding"
+
+    # 3. Collect and merge padded speech intervals
+    selectObject: raw_tg
     n_orig = Get number of intervals: 1
-    num_bounds = 0
+    num_segs = 0
+
     for k from 1 to n_orig
-        selectObject: tg
+        selectObject: raw_tg
         lbl$ = Get label of interval: 1, k
         if lbl$ == "sounding"
             t1 = Get start time of interval: 1, k
             t2 = Get end time of interval: 1, k
 
-            p1 = t1 - pad_seconds
-            if p1 < sound_start
-                p1 = sound_start
-            endif
+            p1 = max(sound_start, t1 - pad_seconds)
+            p2 = min(sound_end, t2 + pad_seconds)
 
-            p2 = t2 + pad_seconds
-            if p2 > sound_end
-                p2 = sound_end
-            endif
-
-            if p1 > sound_start and p1 < sound_end
-                num_bounds = num_bounds + 1
-                bound_t[num_bounds] = p1
-            endif
-            if p2 > sound_start and p2 < sound_end
-                num_bounds = num_bounds + 1
-                bound_t[num_bounds] = p2
+            # Merge with previous segment if padding causes an overlap
+            if num_segs > 0 and p1 <= seg_end[num_segs]
+                if p2 > seg_end[num_segs]
+                    seg_end[num_segs] = p2
+                endif
+            else
+                num_segs = num_segs + 1
+                seg_start[num_segs] = p1
+                seg_end[num_segs] = p2
             endif
         endif
     endfor
 
-    selectObject: tg
-    for b from 1 to num_bounds
-        Insert boundary: 1, bound_t[b]
+    # 4. Build clean final TextGrid with padded boundaries
+    selectObject: orig_sound
+    final_tg = To TextGrid: "speech", ""
+
+    for s from 1 to num_segs
+        selectObject: final_tg
+        if seg_start[s] > sound_start
+            nocheck Insert boundary: 1, seg_start[s]
+        endif
+        if seg_end[s] < sound_end
+            nocheck Insert boundary: 1, seg_end[s]
+        endif
     endfor
 
-    # Relabel intervals after boundary insertion
-    # Note: any interval overlapping a padded speech span will be marked speech_label$ if needed,
-    # or keep standard sounding/silent classification:
-    selectObject: tg
-    n_intervals = Get number of intervals: 1
-    for k from 1 to n_intervals
-        selectObject: tg
-        lbl$ = Get label of interval: 1, k
-        if lbl$ == "sounding"
+    # 5. Label padded speech intervals and silence intervals
+    selectObject: final_tg
+    n_final = Get number of intervals: 1
+    for k from 1 to n_final
+        selectObject: final_tg
+        t_start = Get start time of interval: 1, k
+        t_end = Get end time of interval: 1, k
+        mid = (t_start + t_end) / 2
+        is_speech = 0
+        for s from 1 to num_segs
+            if mid >= seg_start[s] and mid <= seg_end[s]
+                is_speech = 1
+            endif
+        endfor
+
+        if is_speech == 1
             Set interval text: 1, k, speech_label$
-        elsif lbl$ == "silent"
+        else
             Set interval text: 1, k, silence_label$
         endif
     endfor
 
-    selectObject: tg
+    # 6. Save TextGrid and clean up all objects
+    selectObject: final_tg
     Save as text file: directory$ + soundname$ + ".TextGrid"
 
-    removeObject: tg
-    removeObject: "Sound " + soundname$
+    removeObject: orig_sound, filtered_sound, raw_tg, final_tg
     appendInfoLine: "Created TextGrid for: ", filename$
 endfor
 
