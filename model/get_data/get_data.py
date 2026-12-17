@@ -14,12 +14,16 @@ load_dotenv()
 hf_token = os.getenv("HUGGINGFACE_TOKEN")
 
 
-def resolve_repo_dir(repo_id: str = "lookitsluc1/full-french-clear-speech") -> Path:
+def resolve_repo_dir(
+    repo_id: str = "lookitsluc1/full-french-clear-speech",
+    force_download: bool = False,
+) -> Path:
     return Path(
         snapshot_download(
             repo_id,
             repo_type="dataset",
-            max_workers=2,
+            max_workers=4,
+            force_download=force_download,
             token=hf_token,
         )
     )
