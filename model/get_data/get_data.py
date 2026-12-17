@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import scipy.signal
 import soundfile as sf
-from datasets import Dataset, load_dataset
+from datasets import Audio, Dataset, load_dataset
 from dotenv import load_dotenv
 from huggingface_hub import snapshot_download
 
@@ -29,23 +29,69 @@ def get_audio_files(
     split: str = "train",
 ) -> dict[str, str]:
     ds = load_dataset(repo_id, split=split, token=hf_token)
+    for col_name, feature in ds.features.items():
+        if isinstance(feature, Audio):
+            ds = ds.cast_column(col_name, Audio(decode=False))
+
     repo_dir = resolve_repo_dir(repo_id=repo_id)
+
+    # Index all audio files present anywhere under the snapshot directory
+    audio_exts = {".wav", ".flac", ".mp3", ".ogg", ".m4a"}
+    indexed_by_rel: dict[str, Path] = {}
+    indexed_by_name: dict[str, Path] = {}
+    indexed_by_stem: dict[str, Path] = {}
+
+    for p in repo_dir.rglob("*"):
+        if p.is_file() and p.suffix.lower() in audio_exts:
+            rel_str = p.relative_to(repo_dir).as_posix()
+            indexed_by_rel[rel_str] = p
+            indexed_by_name.setdefault(p.name, p)
+            indexed_by_stem.setdefault(p.stem, p)
 
     audio_files: dict[str, str] = {}
     for row in ds:
-        raw_name = str(row.get("file_name", "")).strip()
-        if not raw_name:
-            continue
+        raw_name = str(row.get("file_name") or "").strip()
+        audio_info = row.get("audio")
+        audio_path_hint = (
+            str(audio_info.get("path") or "").strip()
+            if isinstance(audio_info, dict)
+            else ""
+        )
 
-        candidate = repo_dir / raw_name
-        if candidate.exists():
-            audio_key = Path(raw_name).stem
-            audio_files[audio_key] = str(candidate)
+        matched_path: Path | None = None
+        for candidate_str in (raw_name, audio_path_hint):
+            if not candidate_str:
+                continue
+            p_cand = Path(candidate_str)
+            direct = repo_dir / p_cand
+            if direct.is_file():
+                matched_path = direct
+                break
+            rel_key = p_cand.as_posix().lstrip("./")
+            if rel_key in indexed_by_rel:
+                matched_path = indexed_by_rel[rel_key]
+                break
+            if p_cand.name in indexed_by_name:
+                matched_path = indexed_by_name[p_cand.name]
+                break
+            if p_cand.stem in indexed_by_stem:
+                matched_path = indexed_by_stem[p_cand.stem]
+                break
+
+        if matched_path is not None:
+            key_source = raw_name or audio_path_hint or matched_path.name
+            audio_key = Path(key_source).stem
+            audio_files[audio_key] = str(matched_path)
 
     if not audio_files:
+        sample_files = [
+            p.relative_to(repo_dir).as_posix()
+            for p in sorted(repo_dir.rglob("*"))
+            if p.is_file()
+        ][:15]
         raise FileNotFoundError(
-            f"No existing audio files found in snapshot {repo_dir} for {repo_id} (split={split}). "
-            f"Available columns: {ds.column_names}"
+            f"No existing audio files matched in snapshot {repo_dir} for {repo_id} "
+            f"(split={split}). Sample snapshot files: {sample_files}"
         )
 
     return audio_files
