@@ -14,7 +14,7 @@ load_dotenv()
 hf_token = os.getenv("HUGGINGFACE_TOKEN")
 
 
-def resolve_repo_dir(repo_id: str = "lookitsluc1/french_cleer_speech") -> Path:
+def resolve_repo_dir(repo_id: str = "lookitsluc1/full-french-clear-speech") -> Path:
     return Path(
         snapshot_download(
             repo_id,
@@ -25,7 +25,7 @@ def resolve_repo_dir(repo_id: str = "lookitsluc1/french_cleer_speech") -> Path:
     )
 
 def get_audio_files(
-    repo_id: str = "lookitsluc1/french_cleer_speech",
+    repo_id: str = "lookitsluc1/full-french-clear-speech",
     split: str = "train",
 ) -> dict[str, str]:
     ds = load_dataset(repo_id, split=split, token=hf_token)

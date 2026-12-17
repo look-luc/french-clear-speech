@@ -32,11 +32,11 @@ PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
 def _normalize_base_name(audio_name: str) -> str:
-  base = audio_name.replace("tache01", "").replace("tache02", "")
-  for token in ("Cl", "CS", "cl", "cs", "CL", "Cs"):
-    base = base.replace(token, "")
-  base = base.rstrip("_")
-  return base if base else audio_name
+    base = audio_name.replace("tache01", "").replace("tache02", "")
+    for token in ("Cl", "CS", "cl", "cs", "CL", "Cs"):
+        base = base.replace(token, "")
+        base = base.rstrip("_")
+    return base if base else audio_name
 
 
 def _load_single_audio_16k(item: tuple[str, str]) -> tuple[str, np.ndarray]:

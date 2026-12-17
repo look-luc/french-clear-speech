@@ -1,68 +1,51 @@
 import os
-import subprocess
 from pathlib import Path
 
+from datasets import Audio, Dataset, concatenate_datasets, load_dataset
 from dotenv import load_dotenv
+from huggingface_hub import login
 
 load_dotenv()
-PRAAT_BIN = os.getenv("PRAAT_BIN") or "praat"
+hf_token = os.getenv("HUGGINGFACE_TOKEN")
+login(token=hf_token)
 
+def add_filename(example):
+  # example["audio"]["path"] holds the original filename/path
+  return {"file_name": os.path.basename(example["audio"]["path"])}
 
-def run_speech_detector_cli(
-    script_path: Path,
-    input_dir: Path,
-    *,
-    file_type_index: int = 1,
-    minimum_pitch: float = 75.0,
-    time_step: float = 0.0,
-    silence_threshold: float = -25.0,
-    min_silent_duration: float = 0.25,
-    min_sounding_duration: float = 0.15,
-    speech_label: str = "speech",
-    silence_label: str = "SIL",
-    praat_bin: str = PRAAT_BIN,
-) -> str:
-    args = [
-        file_type_index,
-        minimum_pitch,
-        time_step,
-        silence_threshold,
-        min_silent_duration,
-        min_sounding_duration,
-        speech_label,
-        silence_label,
-        str(input_dir),
-    ]
-    cmd = [praat_bin, "--run", str(script_path), *(str(a) for a in args)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
-    return proc.stdout
+def to_hf_ds():
+    train_data = load_dataset("lookitsluc1/french_cleer_speech", split="train")
+    test_data = load_dataset("lookitsluc1/french_cleer_speech", split="test")
 
+    # Remove old columns so only clean schema remains
+    audio_only_train_ds = train_data.remove_columns(["text"])
+    audio_only_ds = audio_only_train_ds.cast_column("audio", Audio(sampling_rate=16000))
 
-def run_praat_script(
-    script_path: Path,
-    args: list[str | int | float],
-    praat_bin: str = PRAAT_BIN,
-) -> subprocess.CompletedProcess[str]:
-    cmd = [praat_bin, "--run", str(script_path), *(str(a) for a in args)]
-    return subprocess.run(cmd, capture_output=True, text=True, check=True)
+    audio_only_test_ds = test_data.remove_columns(["text"])
+    audio_only_test_ds = audio_only_train_ds.cast_column("audio", Audio(sampling_rate=16000))
 
+    audio_only_ds = concatenate_datasets([audio_only_ds, audio_only_test_ds])
+    ds = audio_only_ds.map(add_filename)
 
-if __name__ == "__main__":
-    output_dir = Path("/Volumes/PHONLAB_2/audio/output/")
-    output_dir.mkdir(parents=True, exist_ok=True)
+    directory = Path("/Users/lucdenardi/Desktop/lecture_output")
 
-    run_speech_detector_cli(
-        script_path=Path("lecture_extract.praat"),
-        input_dir=Path("/Volumes/PHONLAB_2/lecture"),
-        file_type_index=1,
-        silence_label="SIL",
+    sorted_paths = sorted(directory.glob("*.wav"))
+    file_paths = [str(p) for p in sorted_paths]
+    file_names = [p.name for p in sorted_paths]
+
+    dataset = Dataset.from_dict({
+        "audio": file_paths,
+        "file_name": file_names,
+    })
+    full_ds = concatenate_datasets([ds, dataset])
+
+    full_ds = full_ds.cast_column("audio", Audio())
+
+    full_ds.push_to_hub(
+        repo_id="lookitsluc1/full_french_cleer_speech",
+        private=True,
+        commit_message="Upload cleaned and formatted dataset",
     )
 
-    for element in ["tache", "lecture"]:
-        audio_dir = Path(f"/Volumes/PHONLAB_2/{element}")
-        silence_tier = 2 if element == "tache" else 1
-        result = run_praat_script(
-            script_path=Path("extract_audio.praat"),
-            args=[silence_tier, 1, str(output_dir), str(audio_dir)],
-        )
-        print(result.stdout)
+if __name__ == "__main__":
+    to_hf_ds()
