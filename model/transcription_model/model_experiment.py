@@ -7,13 +7,14 @@ import numpy as np
 import torch
 from dotenv import load_dotenv
 from peft import PeftModel
-from snr_calculation import apply_snr_noise_waveform
 from transformers import (
     AutoFeatureExtractor,
     AutoModelForMultimodalLM,
     AutoModelForSpeechSeq2Seq,
     AutoProcessor,
 )
+
+from .snr_calculation import apply_snr_noise_waveform
 
 load_dotenv()
 hf_token = os.getenv("HUGGINGFACE_TOKEN")
