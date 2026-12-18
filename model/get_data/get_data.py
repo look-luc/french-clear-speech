@@ -1,3 +1,4 @@
+import io
 import os
 from pathlib import Path
 from typing import cast
@@ -13,92 +14,68 @@ from huggingface_hub import snapshot_download
 load_dotenv()
 hf_token = os.getenv("HUGGINGFACE_TOKEN")
 
-
-def resolve_repo_dir(
-    repo_id: str = "lookitsluc1/full-french-clear-speech",
-    force_download: bool = False,
-) -> Path:
+def resolve_repo_dir(repo_id: str = "lookitsluc1/full-french-clear-speech") -> Path:
     return Path(
         snapshot_download(
             repo_id,
             repo_type="dataset",
-            max_workers=4,
-            force_download=force_download,
+            max_workers=2,
             token=hf_token,
         )
     )
 
+def _decode_audio_row(audio_item: object) -> tuple[np.ndarray, int]:
+    if isinstance(audio_item, dict):
+        if "array" in audio_item and audio_item["array"] is not None:
+            arr = np.asarray(audio_item["array"], dtype=np.float32)
+            sr = int(audio_item["sampling_rate"])
+            return arr, sr
+        if audio_item.get("bytes"):
+            with sf.SoundFile(io.BytesIO(audio_item["bytes"])) as f:
+                arr = f.read(dtype="float32", always_2d=False)
+                sr = int(f.samplerate)
+            return np.asarray(arr, dtype=np.float32), sr
+    raise ValueError(f"Unsupported audio entry format: {type(audio_item).__name__}")
+
 def get_audio_files(
     repo_id: str = "lookitsluc1/full-french-clear-speech",
     split: str = "train",
-) -> dict[str, str]:
+    decode_audio: bool = True,
+) -> dict[str, np.ndarray]:
     ds = load_dataset(repo_id, split=split, token=hf_token)
-    for col_name, feature in ds.features.items():
-        if isinstance(feature, Audio):
-            ds = ds.cast_column(col_name, Audio(decode=False))
 
-    repo_dir = resolve_repo_dir(repo_id=repo_id)
+    if not decode_audio:
+        for col_name, feature in ds.features.items():
+            if isinstance(feature, Audio):
+                ds = ds.cast_column(col_name, Audio(decode=False))
 
-    # Index all audio files present anywhere under the snapshot directory
-    audio_exts = {".wav", ".flac", ".mp3", ".ogg", ".m4a"}
-    indexed_by_rel: dict[str, Path] = {}
-    indexed_by_name: dict[str, Path] = {}
-    indexed_by_stem: dict[str, Path] = {}
-
-    for p in repo_dir.rglob("*"):
-        if p.is_file() and p.suffix.lower() in audio_exts:
-            rel_str = p.relative_to(repo_dir).as_posix()
-            indexed_by_rel[rel_str] = p
-            indexed_by_name.setdefault(p.name, p)
-            indexed_by_stem.setdefault(p.stem, p)
-
-    audio_files: dict[str, str] = {}
-    for row in ds:
+    audio_map: dict[str, np.ndarray] = {}
+    for idx, row in enumerate(ds):
         raw_name = str(row.get("file_name") or "").strip()
-        audio_info = row.get("audio")
+        audio_item = row.get("audio")
         audio_path_hint = (
-            str(audio_info.get("path") or "").strip()
-            if isinstance(audio_info, dict)
+            str(audio_item.get("path") or "").strip()
+            if isinstance(audio_item, dict)
             else ""
         )
+        key_source = raw_name or audio_path_hint or f"sample_{idx:05d}"
+        audio_key = Path(key_source).stem
 
-        matched_path: Path | None = None
-        for candidate_str in (raw_name, audio_path_hint):
-            if not candidate_str:
-                continue
-            p_cand = Path(candidate_str)
-            direct = repo_dir / p_cand
-            if direct.is_file():
-                matched_path = direct
-                break
-            rel_key = p_cand.as_posix().lstrip("./")
-            if rel_key in indexed_by_rel:
-                matched_path = indexed_by_rel[rel_key]
-                break
-            if p_cand.name in indexed_by_name:
-                matched_path = indexed_by_name[p_cand.name]
-                break
-            if p_cand.stem in indexed_by_stem:
-                matched_path = indexed_by_stem[p_cand.stem]
-                break
+        arr, sr = _decode_audio_row(audio_item)
+        if arr.ndim > 1:
+            arr = np.mean(arr, axis=-1)
+        if sr != 16000:
+            arr = scipy.signal.resample_poly(arr, 16000, sr)
 
-        if matched_path is not None:
-            key_source = raw_name or audio_path_hint or matched_path.name
-            audio_key = Path(key_source).stem
-            audio_files[audio_key] = str(matched_path)
+        audio_map[audio_key] = np.asarray(arr, dtype=np.float32)
 
-    if not audio_files:
-        sample_files = [
-            p.relative_to(repo_dir).as_posix()
-            for p in sorted(repo_dir.rglob("*"))
-            if p.is_file()
-        ][:15]
+    if not audio_map:
         raise FileNotFoundError(
-            f"No existing audio files matched in snapshot {repo_dir} for {repo_id} "
-            f"(split={split}). Sample snapshot files: {sample_files}"
+            f"No audio samples loaded for {repo_id} (split={split}). "
+            f"Available columns: {ds.column_names}"
         )
 
-    return audio_files
+    return audio_map
 
 def get_data(
     processor,
