@@ -33,8 +33,6 @@ mkdir -p "$HF_HOME" "$EVALUATE_CACHE_DIR" "$TRANSFORMERS_CACHE"
 
 module purge
 
-# 1. Properly initialize conda for non-interactive Slurm shell
-
 export LD_LIBRARY_PATH=$CONDA_PREFIX/lib/python3.11/site-packages/nvidia/nccl/lib:$CONDA_PREFIX/lib:$LD_LIBRARY_PATH
 
 cd /projects/$USER/french-clear-speech
@@ -45,5 +43,4 @@ SNR_DB=${4:-None}
 
 module load uv
 uv sync
-
 uv run run.py --model_type "$MODEL_TYPE" --noise_type "$NOISE_TYPE" --snr_db "$SNR_DB"

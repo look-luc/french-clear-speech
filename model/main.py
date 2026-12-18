@@ -32,11 +32,11 @@ PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
 def _normalize_base_name(audio_name: str) -> str:
-    base = audio_name.replace("tache01", "").replace("tache02", "")
-    for token in ("Cl", "CS", "cl", "cs", "CL", "Cs"):
-        base = base.replace(token, "")
-        base = base.rstrip("_")
-    return base if base else audio_name
+  base = audio_name.replace("tache01", "").replace("tache02", "")
+  for token in ("Cl", "CS", "cl", "cs", "CL", "Cs"):
+    base = base.replace(token, "")
+    base = base.rstrip("_")
+  return base if base else audio_name
 
 
 def _load_single_audio_16k(item: tuple[str, str]) -> tuple[str, np.ndarray]:
@@ -81,7 +81,10 @@ def _save_figure_safely(fig: plt.Figure, target_path: Path, dpi: int = 300) -> N
           f"Saved file at {tmp_path} does not have a valid PNG header: {header!r}"
       )
     os.replace(tmp_path, target_path)
-    print(f"[Plot OK] Wrote valid PNG to {target_path} ({target_path.stat().st_size} bytes)")
+    print(
+        f"[Plot OK] Wrote valid PNG to {target_path}"
+        f" ({target_path.stat().st_size} bytes)"
+    )
   except Exception as exc:
     print(f"[Plot ERROR] Failed to save {target_path}: {type(exc).__name__}: {exc}")
     raise
@@ -120,6 +123,7 @@ def _plot_bar_chart(
   ax.set_xticklabels(noise_names, rotation=60, ha="right", fontsize=10)
 
   _save_figure_safely(fig, output_path, dpi=300)
+
 
 def _plot_scatter_chart(
     condition_keys: list,
@@ -190,7 +194,10 @@ def _plot_scatter_chart(
       zorder=5,
   )
 
-  print(f"[Plot Info] Scatter plotted {plotted_points} points across {len(condition_keys)} conditions.")
+  print(
+      f"[Plot Info] Scatter plotted {plotted_points} points across"
+      f" {len(condition_keys)} conditions."
+  )
 
   ax.set_xlabel("Condition / Noise Type", fontweight="bold", fontsize=12)
   ax.set_ylabel("Confidence", fontweight="bold", fontsize=12)
@@ -225,110 +232,114 @@ def run_model(what_model: str, noise_type, snr_db, batch_size: int = 64):
   if what_model == "experiment":
     run_start = time.perf_counter()
     for model_type in [experiment_model, qwen]:
-        outputs = {}
-        model = model_type(use_compile=False)
-        audio_files = get_audio_files(repo_id="lookitsluc1/full-french-clear-speech")
-        preloaded_audio = _preload_audio_16k(audio_files, max_workers=8)
-        audio_items = list(preloaded_audio.items())
+      outputs = {}
+      model = model_type(use_compile=False)
+      audio_files = get_audio_files(
+          repo_id="lookitsluc1/full-french-clear-speech",
+          decode_audio=False,
+      )
+      preloaded_audio = _preload_audio_16k(audio_files, max_workers=8)
+      audio_items = list(preloaded_audio.items())
 
-        noise_types = [
-            "base",
-            "crystal_void",
-            "clear_horizon",
-            "fog_on_the_wire",
-            "shortwave_relay",
-            "broadcast",
-            "quiet_home",
-            "extreme_cocktail,",
-        ]
-        condition_keys = noise_types
-        csv_path = script_dir / "output.csv"
+      noise_types = [
+          "base",
+          "crystal_void",
+          "clear_horizon",
+          "fog_on_the_wire",
+          "shortwave_relay",
+          "broadcast",
+          "quiet_home",
+          "extreme_cocktail",
+      ]
+      condition_keys = noise_types
+      csv_path = script_dir / "output.csv"
 
-        with torch.inference_mode():
-          for idx, cond in enumerate(condition_keys):
-            cond_start = time.perf_counter()
-            is_snr = isinstance(cond, (int, float))
-            print("\n")
-            print("|" + "=" * (len(str(cond)) + len("condition: ")) + "|")
-            print(f"\n|condition: {cond}|\n")
-            print("|" + "=" * (len(str(cond)) + len("condition: ")) + "|")
+      with torch.inference_mode():
+        for idx, cond in enumerate(condition_keys):
+          cond_start = time.perf_counter()
+          is_snr = isinstance(cond, (int, float))
+          print("\n")
+          print("|" + "=" * (len(str(cond)) + len("condition: ")) + "|")
+          print(f"\n|condition: {cond}|\n")
+          print("|" + "=" * (len(str(cond)) + len("condition: ")) + "|")
 
-            confidence_scores = []
-            outputs[cond] = {
-                "avg confidence": 0.0,
-            }
-            for audio_name in preloaded_audio.keys():
-              outputs[cond][audio_name] = []
+          confidence_scores = []
+          outputs[cond] = {
+              "avg confidence": 0.0,
+          }
+          for audio_name in preloaded_audio.keys():
+            outputs[cond][audio_name] = []
 
-            cond_records = []
-            for start_idx in range(0, len(audio_items), batch_size):
-              batch = audio_items[start_idx : start_idx + batch_size]
-              batch_names = [name for name, _ in batch]
-              batch_arrays = [arr for _, arr in batch]
+          cond_records = []
+          for start_idx in range(0, len(audio_items), batch_size):
+            batch = audio_items[start_idx : start_idx + batch_size]
+            batch_names = [name for name, _ in batch]
+            batch_arrays = [arr for _, arr in batch]
 
-              if is_snr:
-                _, batch_confidences = model.transcribe(
-                    audio_array=batch_arrays,
-                    noise_type=None,
-                    snr_db=cond,
-                    sampling_rate=16000,
-                    max_new_tokens=128,
-                    return_transcriptions=False,
-                    num_beams=1,
-                )
-              else:
-                _, batch_confidences = model.transcribe(
-                    audio_array=batch_arrays,
-                    noise_type=cond,
-                    sampling_rate=16000,
-                    max_new_tokens=128,
-                    return_transcriptions=False,
-                    num_beams=1,
-                )
+            if is_snr:
+              _, batch_confidences = model.transcribe(
+                  audio_array=batch_arrays,
+                  noise_type=None,
+                  snr_db=cond,
+                  sampling_rate=16000,
+                  max_new_tokens=128,
+                  return_transcriptions=False,
+                  num_beams=1,
+              )
+            else:
+              _, batch_confidences = model.transcribe(
+                  audio_array=batch_arrays,
+                  noise_type=cond,
+                  sampling_rate=16000,
+                  max_new_tokens=128,
+                  return_transcriptions=False,
+                  num_beams=1,
+              )
 
-              for audio_name, score in zip(batch_names, batch_confidences):
-                outputs[cond][audio_name].append(score)
-                confidence_scores.append(score)
-                cond_records.append({
-                    "audio_file": audio_name,
-                    "condition": str(cond),
-                    "confidence": score,
-                })
+            for audio_name, score in zip(batch_names, batch_confidences):
+              outputs[cond][audio_name].append(score)
+              confidence_scores.append(score)
+              cond_records.append({
+                  "audio_file": audio_name,
+                  "condition": str(cond),
+                  "confidence": score,
+              })
 
-            outputs[cond]["avg confidence"] = (
-                float(np.mean(confidence_scores)) if confidence_scores else 0.0
-            )
+          outputs[cond]["avg confidence"] = (
+              float(np.mean(confidence_scores)) if confidence_scores else 0.0
+          )
 
-            cond_df = pd.DataFrame(cond_records)
-            write_header = not csv_path.exists()
-            cond_df.to_csv(csv_path, mode="a", header=write_header, index=False)
+          cond_df = pd.DataFrame(cond_records)
+          write_header = not csv_path.exists()
+          cond_df.to_csv(csv_path, mode="a", header=write_header, index=False)
 
-            cond_elapsed = time.perf_counter() - cond_start
-            total_elapsed = time.perf_counter() - run_start
-            remaining_conds = len(condition_keys) - (idx + 1)
-            eta_seconds = cond_elapsed * remaining_conds
-            print(
-                f"[Timing] cond={cond} took {cond_elapsed:.1f}s | "
-                f"elapsed={total_elapsed/60:.1f}m | est_remaining={eta_seconds/60:.1f}m"
-            )
+          cond_elapsed = time.perf_counter() - cond_start
+          total_elapsed = time.perf_counter() - run_start
+          remaining_conds = len(condition_keys) - (idx + 1)
+          eta_seconds = cond_elapsed * remaining_conds
+          print(
+              f"[Timing] cond={cond} took {cond_elapsed:.1f}s | "
+              f"elapsed={total_elapsed/60:.1f}m |"
+              f" est_remaining={eta_seconds/60:.1f}m"
+          )
 
-        noise_names = [str(k) for k in condition_keys]
-        avg_confidences = [outputs[cond]["avg confidence"] for cond in condition_keys]
+      noise_names = [str(k) for k in condition_keys]
+      avg_confidences = [outputs[cond]["avg confidence"] for cond in condition_keys]
 
-        _plot_bar_chart(
-            condition_keys=condition_keys,
-            noise_names=noise_names,
-            avg_confidences=avg_confidences,
-            output_path=script_dir / "avg_conf_bar_snr.png",
-        )
-        _plot_scatter_chart(
-            condition_keys=condition_keys,
-            noise_names=noise_names,
-            outputs=outputs,
-            preloaded_audio=preloaded_audio,
-            avg_confidences=avg_confidences,
-            output_path=script_dir / "individual_conf_scatter_snr.png",
-        )
+      _plot_bar_chart(
+          condition_keys=condition_keys,
+          noise_names=noise_names,
+          avg_confidences=avg_confidences,
+          output_path=script_dir / "avg_conf_bar_snr.png",
+      )
+      _plot_scatter_chart(
+          condition_keys=condition_keys,
+          noise_names=noise_names,
+          outputs=outputs,
+          preloaded_audio=preloaded_audio,
+          avg_confidences=avg_confidences,
+          output_path=script_dir / "individual_conf_scatter_snr.png",
+      )
 
   elif what_model == "base":
     french_speech_transcription = French_Speech_text_base()
