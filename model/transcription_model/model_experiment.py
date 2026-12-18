@@ -131,6 +131,7 @@ class Qwen_clear_speech_model:
         temp: float = 0.0,
         max_new_tokens: int = 128,
         return_transcriptions: bool = True,
+        num_beams: int = 1,
     ):
         prepared_audio = _degrade_waveforms_with_snr(
             audio_array=audio_array,
@@ -163,11 +164,12 @@ class Qwen_clear_speech_model:
         inputs["input_features"] = degraded_features.to(device=self.device, dtype=self.dtype)
 
         use_beam_search = temp == 0.0
+        effective_beams = num_beams if use_beam_search else 1
 
         output_ids = self.model.generate(
             **inputs,
             max_new_tokens=max_new_tokens,
-            num_beams=5 if use_beam_search else 1,
+            num_beams=effective_beams,
             num_return_sequences=1,
             output_scores=True,
             return_dict_in_generate=True,
