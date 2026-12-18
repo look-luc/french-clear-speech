@@ -238,7 +238,7 @@ def run_model(what_model: str, noise_type, snr_db, batch_size: int = 64):
           repo_id="lookitsluc1/full-french-clear-speech",
           decode_audio=False,
       )
-      preloaded_audio = _preload_audio_16k(audio_files, max_workers=8)
+      preloaded_audio = audio_files
       audio_items = list(preloaded_audio.items())
 
       noise_types = [
